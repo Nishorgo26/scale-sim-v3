@@ -221,11 +221,11 @@ Following the course AI policy, this section lists where AI tools were used in t
 | File or artifact | AI involvement | What our team did |
 | --- | --- | --- |
 | `scalesim/scale_config.py`, `scalesim/single_layer_sim.py` (`PeCyclesPerMac` patch, marked `# [Project 3]`) | Patch drafted with Claude | Applied the patch, ran the validation on all three dataflows, and checked that cycle counts match the unmodified simulator |
-| `project/energy.py` | None | Ran it on every simulation, checked its totals by hand, and fixed issues found during runs |
+| `project/energy.py` | Drafted with Claude, checked by us | Ran it on every simulation, checked its totals by hand, and fixed issues found during runs |
 | `project/sweep.py` | First version drafted by us but to fix some errors Claude was used | Ran all 56 simulations across several machines; reported errors (NumPy 2 crash, CSV overwrite) that were then fixed |
-| `project/sensitivity.py` | None | Ran the 27-scenario sensitivity analysis and reviewed the results |
+| `project/sensitivity.py` | Drafted with Claude, checked by us | Ran the 27-scenario sensitivity analysis and reviewed the results |
 | `project/costs.md` | Energy and area values compiled with Claude's help from the cited papers | Reviewed the sources and the derived per-PE costs |
-| `project/shiftmac.py` | None | |
+| `project/shiftmac.py` | Starter version drafted with Claude, later modified by us | |
 | `project/dataflow_tests.py`, `project/dataflow_results.md` | None |  |
 | `project/accuracy/` | None | |
 | `project/results/*.csv` | None | Produced by our own simulation runs |
@@ -234,5 +234,5 @@ Following the course AI policy, this section lists where AI tools were used in t
 
 ### Citations
 
-- Anthropic. (2026). *Claude* (Opus 5.5 version) [Large language model]. https://claude.ai
+- Anthropic. (2026). *Claude* [Large language model]. https://claude.ai
 - OpenAI. (2026). *ChatGPT* [Large language model]. https://chatgpt.com
