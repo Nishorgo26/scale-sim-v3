@@ -1,0 +1,215 @@
+"""Plot existing ResNet-18 results without rerunning simulations."""
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+
+PROJECT = Path(__file__).resolve().parent
+OUT = PROJECT / "plots"
+
+ORDER = ["baseline", "pot", "apot", "mitchell"]
+LABELS = ["Baseline", "PoT", "APoT", "Mitchell"]
+COLORS = ["#64748b", "#159895", "#e9a23b", "#8b6fc0"]
+CONDITION = "ResNet-18 | WS | 32×32 | SRAM setting: 64 KB"
+NOTE = (
+    "Preliminary: Bit-serial and accuracy results are not included.\n"
+    "Cycles exclude initial prefetch; EDP = estimated energy × cycles."
+)
+
+
+def save(fig, name):
+    fig.text(0.02, 0.02, NOTE, fontsize=8, color="#555555")
+    fig.tight_layout(rect=(0, 0.11, 1, 1))
+    for extension in ("png", "pdf"):
+        path = OUT / f"{name}.{extension}"
+        fig.savefig(path, dpi=200)
+        print(f"Saved: {path}")
+    plt.close(fig)
+
+
+def plot_workflow():
+    """Figure 1: performance/energy and accuracy evaluation paths."""
+    fig, ax = plt.subplots(figsize=(12, 7))
+    ax.set_xlim(0, 12)
+    ax.set_ylim(0, 7)
+    ax.axis("off")
+
+    def box(x, y, text, color):
+        ax.text(
+            x, y, text,
+            ha="center", va="center", fontsize=11,
+            bbox=dict(
+                boxstyle="round,pad=0.7",
+                facecolor=color,
+                edgecolor="#475569",
+            ),
+        )
+
+    def arrow(start, end):
+        ax.annotate(
+            "", xy=end, xytext=start,
+            arrowprops=dict(
+                arrowstyle="->", color="#475569", lw=1.6
+            ),
+        )
+
+    ax.set_title("Figure 1. Evaluation workflow", fontsize=17, pad=15)
+
+    box(3, 5.8,
+        "Workload topology + hardware configuration\n"
+        "Array size, dataflow, cycles per MAC", "#e2e8f0")
+    box(9, 5.8,
+        "Pretrained model + evaluation images\n"
+        "Same dataset across compared PE variants", "#e2e8f0")
+
+    box(3, 4.1,
+        "SCALE-Sim\n"
+        "Cycles + SRAM / DRAM access counts", "#ccfbf1")
+    box(9, 4.1,
+        "Functional arithmetic evaluation\n"
+        "PoT / APoT weights; Mitchell operations", "#ede9fe")
+
+    box(3, 2.4,
+        "Energy model + documented costs\n"
+        "MAC / SRAM / DRAM energy; EDP", "#ccfbf1")
+    box(9, 2.4,
+        "Top-1 accuracy\n"
+        "Accuracy results pending integration", "#ede9fe")
+
+    box(6, 0.7,
+        "Match results by model and PE variant\n"
+        "Energy breakdown | EDP comparisons | EDP vs. accuracy",
+        "#fef3c7")
+
+    arrow((3, 5.25), (3, 4.65))
+    arrow((9, 5.25), (9, 4.65))
+    arrow((3, 3.55), (3, 2.95))
+    arrow((9, 3.55), (9, 2.95))
+    arrow((3, 1.85), (5, 1.2))
+    arrow((9, 1.85), (7, 1.2))
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    fig.tight_layout()
+    for extension in ("png", "pdf"):
+        path = OUT / f"figure1_workflow.{extension}"
+        fig.savefig(path, dpi=200, bbox_inches="tight")
+        print(f"Saved: {path}")
+    plt.close(fig)
+
+
+
+def main():
+
+    plot_workflow()
+
+    data = pd.read_csv(PROJECT / "results" / "all.csv")
+    selected = data[
+        (data["workload"] == "resnet18")
+        & (data["dataflow"] == "ws")
+        & (data["array_mode"] == "fixed")
+        & (data["side"] == 32)
+        & (data["sram_kb"] == 64)
+        & data["pe"].isin(ORDER)
+    ].copy()
+
+    if selected["pe"].duplicated().any():
+        raise ValueError("Duplicate PE results for the selected conditions.")
+
+    missing = set(ORDER) - set(selected["pe"])
+    if missing:
+        raise ValueError(f"Missing results: {sorted(missing)}")
+
+    selected = selected.set_index("pe").loc[ORDER]
+    metrics = [
+        "E_mac_uJ", "E_sram_uJ", "E_dram_uJ",
+        "E_total_uJ", "cycles", "EDP_uJ_cycles",
+    ]
+    if not np.isfinite(selected[metrics].to_numpy(dtype=float)).all():
+        raise ValueError("Results contain missing or non-finite values.")
+
+    if not np.allclose(
+        selected["E_total_uJ"],
+        selected[["E_mac_uJ", "E_sram_uJ", "E_dram_uJ"]].sum(axis=1),
+    ):
+        raise ValueError("Energy components do not sum to total energy.")
+
+    if not np.allclose(
+        selected["EDP_uJ_cycles"],
+        selected["E_total_uJ"] * selected["cycles"],
+    ):
+        raise ValueError("EDP does not match energy × cycles.")
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    plt.rcParams.update({"font.size": 11})
+
+    # Energy breakdown: convert microjoules to millijoules.
+    fig, ax = plt.subplots(figsize=(9, 5))
+    left = np.zeros(len(ORDER))
+    components = [
+        ("E_mac_uJ", "MAC", "#159895"),
+        ("E_sram_uJ", "SRAM", "#e9a23b"),
+        ("E_dram_uJ", "DRAM", "#64748b"),
+    ]
+    for column, label, color in components:
+        values = selected[column].to_numpy() / 1000
+        ax.barh(LABELS, values, left=left, label=label, color=color)
+        left += values
+
+    baseline_energy = selected.loc["baseline", "E_total_uJ"]
+
+    for i, pe in enumerate(ORDER):
+        total_uJ = selected.loc[pe, "E_total_uJ"]
+        total_mJ = total_uJ / 1000
+        saving = (1 - total_uJ / baseline_energy) * 100
+
+        label = f"{total_mJ:.2f} mJ"
+        if pe != "baseline":
+            label += f"  (-{saving:.2f}%)"
+
+        ax.text(
+            total_mJ + 0.15, i, label,
+            va="center", fontsize=10,
+        )
+
+    ax.set_xlim(0, selected["E_total_uJ"].max() / 1000 * 1.30)
+
+
+    ax.invert_yaxis()
+    ax.set_xlabel("Estimated energy (mJ)")
+    ax.set_title(f"Energy breakdown\n{CONDITION}")
+    ax.legend(loc="upper center", ncol=3, bbox_to_anchor=(0.5, -0.15))
+    save(fig, "resnet18_ws_energy")
+
+    # EDP relative to the baseline.
+    baseline_edp = selected.loc["baseline", "EDP_uJ_cycles"]
+    if baseline_edp <= 0:
+        raise ValueError("Baseline EDP must be positive.")
+    relative_edp = selected["EDP_uJ_cycles"] / baseline_edp
+
+    fig, ax = plt.subplots(figsize=(8, 5))
+    bars = ax.bar(LABELS, relative_edp, color=COLORS)
+    ax.bar_label(bars, fmt="%.3f", padding=4)
+    ax.axhline(1, color="#333333", linestyle="--", linewidth=1)
+    ax.set_ylim(0, max(relative_edp) * 1.18)
+    ax.set_ylabel("Normalized EDP (Baseline = 1)")
+    ax.set_title(f"EDP comparison\n{CONDITION}")
+    save(fig, "resnet18_ws_edp")
+
+    # Cycle comparison.
+    million_cycles = selected["cycles"] / 1_000_000
+    fig, ax = plt.subplots(figsize=(8, 5))
+    bars = ax.bar(LABELS, million_cycles, color=COLORS)
+    ax.bar_label(bars, fmt="%.3f", padding=4)
+    ax.set_ylim(0, max(million_cycles) * 1.18)
+    ax.set_ylabel("Cycles (millions, excluding initial prefetch)")
+    ax.set_title(f"Cycle comparison\n{CONDITION}")
+    save(fig, "resnet18_ws_cycles")
+
+
+if __name__ == "__main__":
+    main()
