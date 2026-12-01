@@ -22,8 +22,8 @@ NOTE = (
 )
 
 
-def save(fig, name):
-    fig.text(0.02, 0.02, NOTE, fontsize=8, color="#555555")
+def save(fig, name, note=NOTE):
+    fig.text(0.02, 0.02, note, fontsize=8, color="#555555")
     fig.tight_layout(rect=(0, 0.11, 1, 1))
     for extension in ("png", "pdf"):
         path = OUT / f"{name}.{extension}"
@@ -103,9 +103,51 @@ def plot_workflow():
 
 
 
+def plot_dataflow_edp():
+    """Compare PE energy-delay products across the three dataflows."""
+    files = ["resnet18_ws_sram64.csv", "resnet18_os_is_sram64.csv"]
+    rows = pd.concat([pd.read_csv(PROJECT / "results" / f) for f in files])
+    rows = rows.query(
+        "workload == 'resnet18' and array_mode == 'fixed' and side == 32 and sram_kb == 64"
+    )
+    values = rows["EDP_uJ_cycles"]
+    if not (np.isfinite(values) & (values > 0)).all() or not np.allclose(
+        values, rows["E_total_uJ"] * rows["cycles"]
+    ):
+        raise ValueError("Invalid energy-delay product in ResNet-18 results")
+
+    flows = ["ws", "os", "is"]
+    pes = ORDER + ["bitserial"]
+    edp = rows.pivot(index="pe", columns="dataflow", values="EDP_uJ_cycles")
+    edp = edp.reindex(index=pes, columns=flows)
+    if edp.loc[ORDER].isna().any().any() or pd.isna(edp.loc["bitserial", "ws"]):
+        raise ValueError("Incomplete ResNet-18 dataflow comparison")
+
+    fig, ax = plt.subplots(figsize=(10, 5.5))
+    x = np.arange(len(pes))
+    width = 0.25
+    for i, (flow, color) in enumerate(zip(flows, ["#475569", "#16867b", "#d18d27"])):
+        # Display billions of microjoule-cycles. Missing measurements stay blank.
+        measured = edp[flow].notna()
+        bars = ax.bar(x[measured] + (i - 1) * width, edp.loc[measured, flow] / 1e9,
+                      width, color=color, label=flow.upper())
+        ax.bar_label(bars, fmt="%.1f", fontsize=8, padding=3)
+    ax.set_yscale("log")
+    ax.set_ylim(5, 600)
+    ticks = [5, 10, 20, 50, 100, 200, 500]
+    ax.set_yticks(ticks, labels=[str(t) for t in ticks])
+    ax.set_xticks(x, LABELS + ["Bit-serial"])
+    ax.set_ylabel("EDP (10⁹ µJ·cycles, log scale)")
+    ax.set_title("Figure 3. EDP by PE and dataflow\nResNet-18 | 32×32 | 64 KB per SRAM buffer")
+    ax.legend(ncol=3, loc="upper left")
+    save(fig, "figure3_edp_dataflow",
+         "Cycles exclude initial prefetch. Blank bars indicate unavailable measurements.")
+
+
 def main():
 
     plot_workflow()
+    plot_dataflow_edp()
 
     data = pd.read_csv(PROJECT / "results" / "all.csv")
     selected = data[
