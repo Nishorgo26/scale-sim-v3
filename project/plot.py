@@ -79,7 +79,7 @@ def plot_workflow():
         "MAC / SRAM / DRAM energy; EDP", "#ccfbf1")
     box(9, 2.4,
         "Top-1 accuracy\n"
-        "Accuracy results pending integration", "#ede9fe")
+        "Imagenette validation subsets", "#ede9fe")
 
     box(6, 0.7,
         "Match results by model and PE variant\n"
@@ -144,10 +144,49 @@ def plot_dataflow_edp():
          "Cycles exclude initial prefetch. Blank bars indicate unavailable measurements.")
 
 
+def plot_accuracy_edp():
+    """Figure 4: one point per PE under the same simulated hardware conditions."""
+    results = PROJECT / "results"
+    hardware = pd.read_csv(results / "resnet18_ws_sram64.csv").query(
+        "workload == 'resnet18' and dataflow == 'ws' and array_mode == 'fixed' "
+        "and side == 32 and sram_kb == 64"
+    ).set_index("pe")
+    full = pd.read_csv(results / "accuracy_500.csv").query("workload == 'resnet18'").set_index(
+        "pe")
+    subset = pd.read_csv(results / "accuracy_mitchell_100.csv").query(
+        "workload == 'resnet18'").set_index("pe")
+    if not all(table.index.is_unique for table in (hardware, full, subset)):
+        raise ValueError("Expected one row per PE in each Figure 4 input")
+    relative = hardware["EDP_uJ_cycles"] / hardware.at["baseline", "EDP_uJ_cycles"]
+    fig, ax = plt.subplots(figsize=(8, 5.5))
+    offsets = [(-16, 26), (8, 9), (8, -26), (-15, -27)]
+    for pe, name, color, offset in zip(ORDER, LABELS, COLORS, offsets):
+        record = (subset if pe == "mitchell" else full).loc[pe]
+        score = record.top1_pct
+        point = (score, relative[pe])
+        ax.scatter(*point, s=85, color=color, edgecolors="black", linewidths=0.5, zorder=3)
+        ax.annotate(f"{name} {score:g}% (n={int(record.num_images)})", point,
+                    xytext=offset, textcoords="offset points",
+                    ha="right" if offset[0] < 0 else "left", va="center", fontsize=9,
+                    arrowprops=dict(arrowstyle="-", color=color))
+    ax.set_xlim(15, 88)
+    ax.margins(y=0.38)
+    ax.set_title("Figure 4. EDP versus top-1 accuracy\n" + CONDITION)
+    ax.set_xlabel("Imagenette top-1 accuracy (%)")
+    ax.set_ylabel("EDP relative to WS baseline")
+    ax.grid(alpha=0.2)
+    ref = subset.loc["baseline"]
+    save(fig, "figure4_edp_accuracy",
+         f"Mitchell's matched baseline: {ref.top1_pct:g}% on {int(ref.num_images)} images. "
+         "The plotted baseline uses the 500-image subset.\n"
+         "EDP uses simulated energy × cycles excluding initial prefetch.")
+
+
 def main():
 
     plot_workflow()
     plot_dataflow_edp()
+    plot_accuracy_edp()
 
     data = pd.read_csv(PROJECT / "results" / "all.csv")
     selected = data[
