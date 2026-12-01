@@ -22,73 +22,52 @@
 
 ## 4. Experimental Setup
 
-### Current completed ResNet-18 configuration
+The four figures focus on ResNet-18 with a fixed 32 × 32 array and 64 KB for each of the input, filter, and output buffers. Baseline, PoT, APoT, and Mitchell each use one cycle per MAC. The bit-serial configuration uses eight. Figure 3 covers WS, OS, and IS. Figures 2 and 4 use WS.
 
-- Array: 32 × 32 processing elements.
-- Dataflow: weight-stationary (WS).
-- SRAM: 64 KB each for input, filter, and output buffers.
-- PE types: Baseline, PoT, APoT, and Mitchell.
-- Each of these PE types is modeled at one cycle per MAC.
-
-### Metrics
-
-- Estimated MAC, SRAM, DRAM, and total energy.
-- Cycles currently exclude initial prefetch.
-- EDP proxy: estimated energy × cycles, assuming a common clock.
-- Normalized EDP: EDP divided by the matching baseline.
-- Top-1 accuracy: pending results from the accuracy evaluation.
+The energy model combines MAC energy with the energy of SRAM and DRAM accesses. We report EDP as estimated energy in µJ multiplied by cycles excluding initial prefetch, assuming a common clock. Figure 3 reports this product directly. Figure 4 divides each value by the WS baseline.
 
 ## 5. Results
 
-### 5.1 Energy breakdown
+### 5.1 Where PoT saves energy (Figure 2)
 
-- Figure 2: stacked horizontal bars for MAC, SRAM, and DRAM.
-- Current WS result: PoT reduces estimated total energy by
-  approximately 7.30% relative to the baseline.
-- PoT savings include both cheaper MAC operations and
-  reduced weight-storage/transfer bit counts.
+In WS, baseline and PoT both require 2,519,815 cycles. Estimated energy falls from 15.726 to 14.579 mJ (7.30%). Of the 1.147 mJ saved, approximately 0.934 mJ comes from DRAM, 0.206 mJ from MAC operations, and 0.007 mJ from SRAM. The model assigns four bits per PoT weight and eight per baseline weight. Reduced weight traffic accounts for most of the saving.
 
-### 5.2 EDP and cycle comparison
+### 5.2 EDP by dataflow (Figure 3)
 
-- Figure 3: EDP grouped by PE type and dataflow.
-- Current results cover WS only.
-- The four completed PE variants have 2,519,815 cycles each.
-- Their current EDP reductions therefore come from energy savings,
-  not reduced execution cycles.
+OS gives the lowest EDP for all four PE variants with measurements in all three dataflows. For PoT, WS, OS, and IS yield 36.7, 7.8, and 33.6 billion µJ·cycles, respectively. Bit-serial reaches 322.8 billion µJ·cycles in WS. Blank OS and IS bars indicate missing measurements in the ResNet-18 results used for this figure.
 
-### 5.3 EDP versus accuracy
+### 5.3 EDP versus accuracy (Figure 4)
 
-- Figure 4: scatter plot with labeled PE variants.
-- Pending accuracy results; do not substitute assumed values.
+On the 500-image Imagenette subset, top-1 accuracy was 68.6% for the baseline, 28.0% for PoT, and 69.2% for APoT. PoT's 7.30% WS EDP reduction accompanied a 40.6 percentage-point accuracy drop. APoT reduced WS EDP by 0.33% and classified three more of the 500 images correctly than the baseline.
+
+Mitchell classified 64 of 100 images correctly, compared with 63 for its matched baseline. Figure 4 labels sample sizes and includes the matched baseline in the caption. The four plotted points combine modeled hardware efficiency with separately measured functional accuracy.
 
 ## 6. Discussion and Limitations
 
-- DRAM dominates estimated energy in the current configuration.
-- Energy values are model estimates, not hardware measurements.
-- Accuracy must be considered before recommending a PE design.
-- ResNet-18 bit-serial evaluation remains incomplete.
-- Additional dataflows and iso-area comparisons remain to be integrated.
-- Confirm a consistent prefetch convention for final cycle/EDP reporting.
+- Memory traffic dominates the WS energy estimate. Dataflow changes can therefore alter the gain from a cheaper PE.
+- The functional baseline uses pretrained model weights. The hardware baseline uses an INT8 MAC cost. Accuracy comparisons describe the functional experiment and do not establish bit-exact INT8 hardware accuracy.
+- The small Imagenette subsets limit conclusions about accuracy, particularly for the one-image Mitchell difference.
+- Fixed-array figures answer a different question from the team's iso-area and SRAM sensitivity experiments. Discuss those separately when extending the paper.
 
-## 7. Conclusion
+## 7. Preliminary Conclusion
 
-- To be written after the planned comparisons are complete.
+For fixed-array ResNet-18 under WS, PoT yields the largest EDP reduction among the four accuracy-tested designs, with a substantial loss of top-1 accuracy. APoT stays close to baseline accuracy and EDP. Across the three dataflows, PoT under OS yields the lowest EDP among the measured configurations.
 
-## Reproducing the Current Preliminary Plots
+## Reproducing the figures
 
-From the repository root, with the Python environment activated:
+From the repository root, activate the project Python 3.11 environment and run:
 
+```bash
 python project/plot.py
+```
 
-Input: project/results/all.csv
-Output: project/plots/ (PNG and PDF)
+The script writes PNG and PDF versions to `project/plots/`. Inputs below are relative to `project/results/`.
 
-## Remaining Work
+| Figure | Input | Output basename |
+|---|---|---|
+| 1. Evaluation workflow | Diagram defined in the plotting script | `figure1_workflow` |
+| 2. WS energy breakdown | `all.csv` | `resnet18_ws_energy` |
+| 3. EDP by PE and dataflow | `resnet18_ws_sram64.csv`, `resnet18_os_is_sram64.csv` | `figure3_edp_dataflow` |
+| 4. EDP versus accuracy | `resnet18_ws_sram64.csv`, `accuracy_500.csv`, `accuracy_mitchell_100.csv` | `figure4_edp_accuracy` |
 
-- [ ] Create Figure 1.
-- [ ] Refine Figure 2 with totals and savings annotations.
-- [ ] Extend Figure 3 with validated dataflow results.
-- [ ] Integrate accuracy results into Figure 4.
-- [ ] Resolve the remaining bit-serial experiment.
-- [ ] Document final reproduction commands and limitations.
-- [ ] Submit changes through a pull request.
+The script also regenerates the WS-only EDP and cycle plots. See the [accuracy experiment notes](accuracy/accuracyREADME.md) for the dataset, subset sizes, seed, and inference commands.
