@@ -17,7 +17,6 @@ LABELS = ["Baseline", "PoT", "APoT", "Mitchell"]
 COLORS = ["#64748b", "#159895", "#e9a23b", "#8b6fc0"]
 CONDITION = "ResNet-18 | WS | 32×32 | SRAM setting: 64 KB"
 NOTE = (
-    "Preliminary: Bit-serial and accuracy results are not included.\n"
     "Cycles exclude initial prefetch; EDP = estimated energy × cycles."
 )
 
@@ -103,61 +102,88 @@ def plot_workflow():
 
 
 
-def plot_dataflow_edp():
-    """Compare PE energy-delay products across the three dataflows."""
+def plot_pot_savings():
+    """Decompose WS savings using fixed PoT as the intermediate configuration."""
+    capacities = [64, 512]
+    parts = []
+    for kb in capacities:
+        rows = pd.read_csv(PROJECT / "results" / f"resnet18_ws_sram{kb}.csv")
+        rows = rows.query("workload == 'resnet18' and dataflow == 'ws' and sram_kb == @kb")
+        rows = rows.set_index(["pe", "array_mode", "side"])
+        base = rows.loc[("baseline", "fixed", 32)]
+        fixed = rows.loc[("pot", "fixed", 32)]
+        iso = rows.loc[("pot", "iso", 45)]
+        larger = fixed.E_total_uJ - iso.E_total_uJ
+        weights = (base.E_sram_uJ - fixed.E_sram_uJ) + (base.E_dram_uJ - fixed.E_dram_uJ)
+        mac = base.E_mac_uJ - fixed.E_mac_uJ
+        if not np.isclose(larger + weights + mac, base.E_total_uJ - iso.E_total_uJ):
+            raise ValueError(f"Invalid energy decomposition at {kb} KB")
+        parts.append([larger, weights, mac])
+
+    fig, ax = plt.subplots(figsize=(9, 4))
+    left = np.zeros(len(capacities))
+    for values, label, color in zip(np.array(parts).T, ["Larger array", "4-bit weights", "Cheaper MAC"],
+                                    ["#475569", "#16867b", "#a35d12"]):
+        bars = ax.barh(["64 KB", "512 KB"], values, left=left, label=label, color=color)
+        ax.bar_label(bars, labels=[f"{v:,.0f}" for v in values], label_type="center",
+                     fontsize=9, color="white")
+        left += values
+    ax.invert_yaxis()
+    ax.set_xlabel("Estimated energy saved (µJ)")
+    ax.set_title("Figure 2. Sources of equal-area PoT energy savings\nResNet-18 | WS")
+    ax.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), fontsize=9)
+    save(fig, "figure2_pot_savings", "SRAM capacity is per buffer. Baseline: 32×32. Equal-area PoT: 45×45.")
+
+
+def equal_area_edp():
     files = ["resnet18_ws_sram64.csv", "resnet18_os_is_sram64.csv"]
     rows = pd.concat([pd.read_csv(PROJECT / "results" / f) for f in files])
-    rows = rows.query(
-        "workload == 'resnet18' and array_mode == 'fixed' and side == 32 and sram_kb == 64"
-    )
+    rows = rows.query("workload == 'resnet18' and array_mode == 'iso' and sram_kb == 64")
+    sides = {"baseline": 32, "pot": 45, "apot": 35, "mitchell": 34, "bitserial": 45}
+    if not rows["side"].eq(rows["pe"].map(sides)).all():
+        raise ValueError("Unexpected equal-area array size")
     values = rows["EDP_uJ_cycles"]
     if not (np.isfinite(values) & (values > 0)).all() or not np.allclose(
         values, rows["E_total_uJ"] * rows["cycles"]
     ):
-        raise ValueError("Invalid energy-delay product in ResNet-18 results")
-
-    flows = ["ws", "os", "is"]
-    pes = ORDER + ["bitserial"]
+        raise ValueError("Invalid energy-delay product")
     edp = rows.pivot(index="pe", columns="dataflow", values="EDP_uJ_cycles")
-    edp = edp.reindex(index=pes, columns=flows)
+    edp = edp.reindex(index=list(sides), columns=["ws", "os", "is"])
     if edp.loc[ORDER].isna().any().any() or pd.isna(edp.loc["bitserial", "ws"]):
         raise ValueError("Incomplete ResNet-18 dataflow comparison")
+    return edp.div(edp.loc["baseline"], axis="columns")
 
+
+def plot_dataflow_edp(edp):
+    """Compare equal-area EDP relative to each dataflow's own baseline."""
     fig, ax = plt.subplots(figsize=(10, 5.5))
-    x = np.arange(len(pes))
+    x = np.arange(len(edp))
     width = 0.25
-    for i, (flow, color) in enumerate(zip(flows, ["#475569", "#16867b", "#d18d27"])):
-        # Display billions of microjoule-cycles. Missing measurements stay blank.
+    for i, (flow, color) in enumerate(zip(edp.columns, ["#475569", "#16867b", "#d18d27"])):
+        # Missing measurements stay blank.
         measured = edp[flow].notna()
-        bars = ax.bar(x[measured] + (i - 1) * width, edp.loc[measured, flow] / 1e9,
+        bars = ax.bar(x[measured] + (i - 1) * width, edp.loc[measured, flow],
                       width, color=color, label=flow.upper())
-        ax.bar_label(bars, fmt="%.1f", fontsize=8, padding=3)
-    ax.set_yscale("log")
-    ax.set_ylim(5, 600)
-    ticks = [5, 10, 20, 50, 100, 200, 500]
-    ax.set_yticks(ticks, labels=[str(t) for t in ticks])
+        ax.bar_label(bars, fmt="%.2f", fontsize=8, padding=3)
+    ax.axhline(1, color="#555555", linewidth=0.8, linestyle="--")
+    ax.set_ylim(0, edp.max().max() * 1.15)
     ax.set_xticks(x, LABELS + ["Bit-serial"])
-    ax.set_ylabel("EDP (10⁹ µJ·cycles, log scale)")
-    ax.set_title("Figure 3. EDP by PE and dataflow\nResNet-18 | 32×32 | 64 KB per SRAM buffer")
+    ax.set_ylabel("EDP relative to same-dataflow baseline")
+    ax.set_title("Figure 3. Equal-area EDP by PE and dataflow\nResNet-18 | 64 KB per SRAM buffer")
     ax.legend(ncol=3, loc="upper left")
     save(fig, "figure3_edp_dataflow",
          "Cycles exclude initial prefetch. Blank bars indicate unavailable measurements.")
 
 
-def plot_accuracy_edp():
+def plot_accuracy_edp(relative):
     """Figure 4: one point per PE under the same simulated hardware conditions."""
     results = PROJECT / "results"
-    hardware = pd.read_csv(results / "resnet18_ws_sram64.csv").query(
-        "workload == 'resnet18' and dataflow == 'ws' and array_mode == 'fixed' "
-        "and side == 32 and sram_kb == 64"
-    ).set_index("pe")
     full = pd.read_csv(results / "accuracy_500.csv").query("workload == 'resnet18'").set_index(
         "pe")
     subset = pd.read_csv(results / "accuracy_mitchell_100.csv").query(
         "workload == 'resnet18'").set_index("pe")
-    if not all(table.index.is_unique for table in (hardware, full, subset)):
+    if not all(table.index.is_unique for table in (full, subset)):
         raise ValueError("Expected one row per PE in each Figure 4 input")
-    relative = hardware["EDP_uJ_cycles"] / hardware.at["baseline", "EDP_uJ_cycles"]
     fig, ax = plt.subplots(figsize=(8, 5.5))
     offsets = [(-16, 26), (8, 9), (8, -26), (-15, -27)]
     for pe, name, color, offset in zip(ORDER, LABELS, COLORS, offsets):
@@ -171,7 +197,7 @@ def plot_accuracy_edp():
                     arrowprops=dict(arrowstyle="-", color=color))
     ax.set_xlim(15, 88)
     ax.margins(y=0.38)
-    ax.set_title("Figure 4. EDP versus top-1 accuracy\n" + CONDITION)
+    ax.set_title("Figure 4. Equal-area EDP versus top-1 accuracy\nResNet-18 | WS | 64 KB per SRAM buffer")
     ax.set_xlabel("Imagenette top-1 accuracy (%)")
     ax.set_ylabel("EDP relative to WS baseline")
     ax.grid(alpha=0.2)
@@ -185,8 +211,10 @@ def plot_accuracy_edp():
 def main():
 
     plot_workflow()
-    plot_dataflow_edp()
-    plot_accuracy_edp()
+    plot_pot_savings()
+    edp = equal_area_edp()
+    plot_dataflow_edp(edp)
+    plot_accuracy_edp(edp["ws"])
 
     data = pd.read_csv(PROJECT / "results" / "all.csv")
     selected = data[

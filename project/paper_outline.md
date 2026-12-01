@@ -22,23 +22,23 @@
 
 ## 4. Experimental Setup
 
-The four figures focus on ResNet-18 with a fixed 32 × 32 array and 64 KB for each of the input, filter, and output buffers. Baseline, PoT, APoT, and Mitchell each use one cycle per MAC. The bit-serial configuration uses eight. Figure 3 covers WS, OS, and IS. Figures 2 and 4 use WS.
+Figures 2–4 compare equal-area ResNet-18 arrays. The baseline is 32×32, PoT and bit-serial are 45×45, APoT is 35×35, and Mitchell is 34×34. Bit-serial uses eight cycles per MAC. The other designs use one. Figure 2 uses WS with 64 and 512 KB per SRAM buffer. Figures 3 and 4 use 64 KB per buffer.
 
-The energy model combines MAC energy with the energy of SRAM and DRAM accesses. We report EDP as estimated energy in µJ multiplied by cycles excluding initial prefetch, assuming a common clock. Figure 3 reports this product directly. Figure 4 divides each value by the WS baseline.
+EDP is estimated total energy times cycles excluding initial prefetch, assuming a common clock. Each EDP ratio uses the 32×32 baseline on the same dataflow.
 
 ## 5. Results
 
 ### 5.1 Where PoT saves energy (Figure 2)
 
-In WS, baseline and PoT both require 2,519,815 cycles. Estimated energy falls from 15.726 to 14.579 mJ (7.30%). Of the 1.147 mJ saved, approximately 0.934 mJ comes from DRAM, 0.206 mJ from MAC operations, and 0.007 mJ from SRAM. The model assigns four bits per PoT weight and eight per baseline weight. Reduced weight traffic accounts for most of the saving.
+At 64 and 512 KB respectively, enlarging the PoT array from 32×32 to 45×45 saves 2,949 and 2,028 µJ. At either capacity, the 32×32 comparison attributes 942 µJ to lower memory energy with 4-bit weights and 206 µJ to cheaper MACs. Components are rounded independently.
 
 ### 5.2 EDP by dataflow (Figure 3)
 
-OS gives the lowest EDP for all four PE variants with measurements in all three dataflows. For PoT, WS, OS, and IS yield 36.7, 7.8, and 33.6 billion µJ·cycles, respectively. Bit-serial reaches 322.8 billion µJ·cycles in WS. Blank OS and IS bars indicate missing measurements in the ResNet-18 results used for this figure.
+PoT has the lowest measured ratio in each dataflow, about 0.50 in WS, 0.36 in OS and 0.38 in IS. Bit-serial has a WS ratio of 4.52. Its OS and IS measurements are unavailable.
 
 ### 5.3 EDP versus accuracy (Figure 4)
 
-On the 500-image Imagenette subset, top-1 accuracy was 68.6% for the baseline, 28.0% for PoT, and 69.2% for APoT. PoT's 7.30% WS EDP reduction accompanied a 40.6 percentage-point accuracy drop. APoT reduced WS EDP by 0.33% and classified three more of the 500 images correctly than the baseline.
+WS EDP ratios are 1.00 for the baseline, 0.50 for PoT, 0.91 for APoT and 0.95 for Mitchell. On the 500-image Imagenette subset, baseline, PoT and APoT achieved 68.6%, 28.0% and 69.2% top-1 accuracy respectively.
 
 Mitchell classified 64 of 100 images correctly, compared with 63 for its matched baseline. Figure 4 labels sample sizes and includes the matched baseline in the caption. The four plotted points combine modeled hardware efficiency with separately measured functional accuracy.
 
@@ -47,11 +47,11 @@ Mitchell classified 64 of 100 images correctly, compared with 63 for its matched
 - Memory traffic dominates the WS energy estimate. Dataflow changes can therefore alter the gain from a cheaper PE.
 - The functional baseline uses pretrained model weights. The hardware baseline uses an INT8 MAC cost. Accuracy comparisons describe the functional experiment and do not establish bit-exact INT8 hardware accuracy.
 - The small Imagenette subsets limit conclusions about accuracy, particularly for the one-image Mitchell difference.
-- Fixed-array figures answer a different question from the team's iso-area and SRAM sensitivity experiments. Discuss those separately when extending the paper.
+- The WS, OS and IS bars use separate baseline denominators. Ratios quantify gains within each dataflow.
 
-## 7. Preliminary Conclusion
+## 7. Conclusion
 
-For fixed-array ResNet-18 under WS, PoT yields the largest EDP reduction among the four accuracy-tested designs, with a substantial loss of top-1 accuracy. APoT stays close to baseline accuracy and EDP. Across the three dataflows, PoT under OS yields the lowest EDP among the measured configurations.
+PoT gives the largest equal-area EDP reduction among the measured WS designs, with a 40.6 percentage-point accuracy drop on the 500-image subset. APoT retains comparable accuracy on that subset with about 9% lower WS EDP.
 
 ## Reproducing the figures
 
@@ -66,8 +66,8 @@ The script writes PNG and PDF versions to `project/plots/`. Inputs below are rel
 | Figure | Input | Output basename |
 |---|---|---|
 | 1. Evaluation workflow | Diagram defined in the plotting script | `figure1_workflow` |
-| 2. WS energy breakdown | `all.csv` | `resnet18_ws_energy` |
+| 2. Equal-area PoT energy savings | `resnet18_ws_sram64.csv`, `resnet18_ws_sram512.csv` | `figure2_pot_savings` |
 | 3. EDP by PE and dataflow | `resnet18_ws_sram64.csv`, `resnet18_os_is_sram64.csv` | `figure3_edp_dataflow` |
 | 4. EDP versus accuracy | `resnet18_ws_sram64.csv`, `accuracy_500.csv`, `accuracy_mitchell_100.csv` | `figure4_edp_accuracy` |
 
-The script also regenerates the WS-only EDP and cycle plots. See the [accuracy experiment notes](accuracy/accuracyREADME.md) for the dataset, subset sizes, seed, and inference commands.
+The script also regenerates the supplementary fixed-array WS energy, EDP and cycle plots. See the [accuracy experiment notes](accuracy/accuracyREADME.md) for the dataset, subset sizes, seed, and inference commands.
