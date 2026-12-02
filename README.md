@@ -2,6 +2,8 @@
 
 # Systolic CNN AcceLErator Simulator (SCALE Sim) v3
 
+**Shifter-MAC project:** Run `python project/plot.py` from the repository root to regenerate all four paper figures. See the [figure inputs, outputs, and experiment conditions](project/paper_outline.md#reproducing-the-figures).
+
 <!-- [![Documentation Status](https://readthedocs.org/projects/scale-sim-project/badge/?version=latest)](https://scale-sim-project.readthedocs.io/en/latest/?badge=latest) -->
 
 SCALE Sim is a simulator for systolic array based accelerators for Convolution, Feed Forward, and any layer that uses GEMMs.
